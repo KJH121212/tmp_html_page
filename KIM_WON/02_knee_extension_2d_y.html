@@ -1,0 +1,1170 @@
+<!DOCTYPE html>
+<html lang="ko" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Knee Extension 2D 정면 투영 착시 & 정규화 Y좌표 시뮬레이터</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        camA: '#22d3ee', // Cyan
+                        camB: '#f59e0b', // Amber
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- KaTeX CDN -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
+
+    <style>
+        /* Custom scrollbar and glassmorphism styling */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+        .canvas-wrap {
+            position: relative;
+            width: 100%;
+            overflow: hidden;
+            background-color: #090d16;
+            border-radius: 0.75rem;
+        }
+        .canvas-wrap canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(51, 65, 85, 0.6);
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans min-h-screen antialiased selection:bg-cyan-500 selection:text-slate-950">
+
+    <!-- Main Outer Container -->
+    <div class="max-w-[1600px] mx-auto p-3 sm:p-5 space-y-4">
+        
+        <!-- Top Header & Controls Bar -->
+        <header class="glass-panel rounded-2xl p-4 shadow-xl">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <!-- Title & Description -->
+                <div>
+                    <div class="flex items-center space-x-3">
+                        <span class="px-2.5 py-1 text-xs font-semibold uppercase tracking-wider rounded-md bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+                            3D Pinhole Kinematics
+                        </span>
+                        <span class="text-xs text-slate-400">5초 주기 시계열 2D 정규화 분석</span>
+                    </div>
+                    <h1 class="text-xl sm:text-2xl font-bold mt-1 bg-gradient-to-r from-slate-100 via-slate-200 to-cyan-400 bg-clip-text text-transparent">
+                        Knee Extension 정면 투영 착시 및 정규화 Y좌표 시뮬레이터
+                    </h1>
+                </div>
+
+                <!-- Interactive Controls -->
+                <div class="flex flex-wrap items-center gap-3 bg-slate-900/90 p-2.5 rounded-xl border border-slate-800">
+                    <!-- Play / Pause Button -->
+                    <button id="btnPlay" class="flex items-center justify-center w-10 h-10 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold transition shadow-lg shadow-cyan-500/20 active:scale-95">
+                        <svg id="iconPlay" class="w-5 h-5 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                        <svg id="iconPause" class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                    </button>
+
+                    <!-- Time Scrubber Slider -->
+                    <div class="flex flex-col min-w-[200px] sm:min-w-[230px]">
+                        <div class="flex justify-between items-center text-xs mb-1 font-mono">
+                            <span class="text-slate-400">시간 <span id="lblTime" class="text-cyan-400 font-bold">0.00 s</span> / 5.00 s</span>
+                            <span class="text-slate-400">각도 <span id="lblAngle" class="text-emerald-400 font-bold">0.0°</span></span>
+                        </div>
+                        <input id="sliderTime" type="range" min="0" max="5.0" step="0.01" value="0" class="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-400">
+                    </div>
+
+                    <!-- Speed Toggle Buttons -->
+                    <div class="flex items-center space-x-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+                        <button class="btn-speed text-xs px-2.5 py-1 rounded font-medium transition text-slate-400 hover:text-slate-200" data-speed="0.5">0.5x</button>
+                        <button class="btn-speed text-xs px-2.5 py-1 rounded font-medium transition bg-slate-800 text-cyan-400 font-bold" data-speed="1.0">1.0x</button>
+                        <button class="btn-speed text-xs px-2.5 py-1 rounded font-medium transition text-slate-400 hover:text-slate-200" data-speed="1.5">1.5x</button>
+                    </div>
+
+                    <!-- Leg Mode Selector -->
+                    <button id="btnLegMode" class="text-xs px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium transition border border-slate-700">
+                        다리: <span id="lblLegMode" class="text-cyan-400 font-semibold">오른발</span>
+                    </button>
+
+                    <!-- Reset Camera Positions Button -->
+                    <button id="btnResetCam" title="카메라 위치 초기화" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition border border-slate-700 flex items-center justify-center">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main 2-Column Grid (Strict Grid: Left = Side View, Right = Frontal Views A & B) -->
+        <main class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            
+            <!-- LEFT COLUMN: Side View (측면 기하학 뷰) -->
+            <section class="lg:col-span-6 flex flex-col glass-panel rounded-2xl p-3">
+                <div class="flex items-center justify-between mb-2 px-1">
+                    <div class="flex items-center space-x-2">
+                        <div class="w-3 h-3 rounded-full bg-emerald-400 animate-pulse"></div>
+                        <h2 class="text-sm font-bold text-slate-200">측면 기하학 뷰 (Side View - 1:1 비율)</h2>
+                    </div>
+                    <span class="text-xs text-slate-400 font-mono bg-slate-900 px-2 py-0.5 rounded border border-slate-800">
+                        종아리 길이 <span class="text-emerald-400 font-bold">L_shin = 0.44m (일정)</span>
+                    </span>
+                </div>
+
+                <!-- Fixed height canvas wrapper for Side View -->
+                <div class="canvas-wrap h-[580px] cursor-grab active:cursor-grabbing border border-slate-800/80">
+                    <canvas id="canvasSide"></canvas>
+                    
+                    <!-- Side View HUD Overlay -->
+                    <div class="absolute top-3 left-3 pointer-events-none space-y-1.5 text-xs font-mono">
+                        <div class="bg-slate-950/85 backdrop-blur px-2.5 py-1.5 rounded-md border border-cyan-500/30 text-cyan-300 flex items-center space-x-2 shadow-lg">
+                            <span class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
+                            <span>Cam A (Cyan): Z=<span id="hudCamA_d">2.60</span>m | Y=<span id="hudCamA_h">0.70</span>m</span>
+                        </div>
+                        <div class="bg-slate-950/85 backdrop-blur px-2.5 py-1.5 rounded-md border border-amber-500/30 text-amber-300 flex items-center space-x-2 shadow-lg">
+                            <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+                            <span>Cam B (Amber): Z=<span id="hudCamB_d">1.55</span>m | Y=<span id="hudCamB_h">2.05</span>m</span>
+                        </div>
+                    </div>
+                    
+                    <div class="absolute bottom-3 right-3 pointer-events-none bg-slate-950/85 backdrop-blur px-3 py-1.5 rounded-md border border-slate-800 text-[11px] text-slate-400 font-mono">
+                        ※ 마우스/터치로 카메라 A, B 아이콘을 마우스로 직접 드래그하세요.
+                    </div>
+                </div>
+            </section>
+
+            <!-- RIGHT COLUMN: Stacked Frontal Camera Views (A Top, B Bottom) -->
+            <section class="lg:col-span-6 flex flex-col space-y-4">
+                
+                <!-- Camera A View Card (낮은 앵글 / 정면) -->
+                <div class="glass-panel rounded-2xl p-3 flex flex-col">
+                    <div class="flex items-center justify-between mb-2 px-1">
+                        <div class="flex items-center space-x-2">
+                            <div class="w-3 h-3 rounded-full bg-cyan-400"></div>
+                            <h3 class="text-sm font-bold text-cyan-300">카메라 A 시점 (낮은 앵글 / 정면 2D 투영)</h3>
+                        </div>
+                        <div class="flex items-center space-x-2 text-xs font-mono">
+                            <span id="badgeDirA" class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold">● 대기 중</span>
+                            <span class="text-slate-400">y_norm: <strong id="valYnormA" class="text-cyan-400 font-mono text-sm">-0.880</strong></span>
+                        </div>
+                    </div>
+                    <!-- Fixed height canvas wrapper -->
+                    <div class="canvas-wrap h-[264px] border border-cyan-500/30">
+                        <canvas id="canvasCamA"></canvas>
+                    </div>
+                </div>
+
+                <!-- Camera B View Card (높은 앵글 / 하이 앵글) -->
+                <div class="glass-panel rounded-2xl p-3 flex flex-col">
+                    <div class="flex items-center justify-between mb-2 px-1">
+                        <div class="flex items-center space-x-2">
+                            <div class="w-3 h-3 rounded-full bg-amber-400"></div>
+                            <h3 class="text-sm font-bold text-amber-300">카메라 B 시점 (높은 앵글 / 하이 앵글 2D 투영)</h3>
+                        </div>
+                        <div class="flex items-center space-x-2 text-xs font-mono">
+                            <span id="badgeDirB" class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold">● 대기 중</span>
+                            <span class="text-slate-400">y_norm: <strong id="valYnormB" class="text-amber-400 font-mono text-sm">-0.880</strong></span>
+                        </div>
+                    </div>
+                    <!-- Fixed height canvas wrapper -->
+                    <div class="canvas-wrap h-[264px] border border-amber-500/30">
+                        <canvas id="canvasCamB"></canvas>
+                    </div>
+                </div>
+
+            </section>
+        </main>
+
+        <!-- BOTTOM SECTION: Dual-Curve Trajectory Graph & KaTeX Proof -->
+        <footer class="space-y-4">
+            
+            <!-- Dual-Curve Trajectory Graph -->
+            <div class="glass-panel rounded-2xl p-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                    <div>
+                        <h3 class="text-base font-bold text-slate-200 flex items-center space-x-2">
+                            <span>5초 주기 정규화 Y좌표 시계열 궤적 그래프</span>
+                            <span class="text-xs font-normal text-slate-400">(Time-Series Trajectory over 5.0 Seconds)</span>
+                        </h3>
+                        <p class="text-xs text-slate-400 mt-0.5">
+                            골반 중심=0.0, 어깨 중심=+1.0 기준 정규화 발목 높이 변화 ($y_{\text{norm}}$)
+                        </p>
+                    </div>
+
+                    <div class="flex items-center space-x-3">
+                        <!-- Mode Toggle (Absolute vs Relative Δ) -->
+                        <button id="btnGraphMode" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono transition border border-slate-700">
+                            모드: <span id="lblGraphMode" class="text-cyan-400 font-bold">절대 y_norm(t)</span>
+                        </button>
+
+                        <div class="flex items-center space-x-3 text-xs font-mono">
+                            <div class="flex items-center space-x-1.5">
+                                <span class="w-3 h-1 rounded-full bg-cyan-400"></span>
+                                <span class="text-cyan-300">Cam A (Cyan)</span>
+                            </div>
+                            <div class="flex items-center space-x-1.5">
+                                <span class="w-3 h-1 rounded-full bg-amber-400"></span>
+                                <span class="text-amber-300">Cam B (Amber)</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Fixed height canvas wrapper for Graph -->
+                <div class="canvas-wrap h-[270px] border border-slate-800">
+                    <canvas id="canvasGraph"></canvas>
+                </div>
+            </div>
+
+            <!-- KaTeX Mathematical Proof Panel -->
+            <div class="glass-panel rounded-2xl p-5 space-y-4 text-sm text-slate-300">
+                <div class="flex items-center space-x-2 pb-2 border-b border-slate-800">
+                    <svg class="w-5 h-5 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 7h6m-6 4h6m-6 4h6M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                    <h3 class="text-base font-bold text-slate-100">Knee Extension 정면 시각 착시 및 정규화 좌표 원리 증명</h3>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <!-- Column 1 -->
+                    <div class="space-y-2 bg-slate-900/60 p-4 rounded-xl border border-slate-800/80">
+                        <h4 class="font-bold text-cyan-400 text-xs uppercase tracking-wider">1. 5초 주기 무릎 기구학 (Strict Shin Length)</h4>
+                        <p class="text-xs text-slate-300 leading-relaxed">
+                            무릎 굴곡각 $\theta(t)$는 5초 동안 $0^\circ \to 90^\circ \to 0^\circ$로 왕복합니다. 종아리 길이 $L_{\text{shin}} = 0.44\text{m}$는 물리 공간에서 고정됩니다.
+                        </p>
+                        <div class="p-2 bg-slate-950 rounded border border-slate-800 font-mono text-xs overflow-x-auto">
+                            $$\theta(t) = \frac{\pi}{2} \sin^2\left(\frac{\pi t}{5.0}\right)$$
+                            $$y_a(t) = y_k - L\cos\theta(t),\quad z_a(t) = z_k + L\sin\theta(t)$$
+                        </div>
+                    </div>
+
+                    <!-- Column 2 -->
+                    <div class="space-y-2 bg-slate-900/60 p-4 rounded-xl border border-slate-800/80">
+                        <h4 class="font-bold text-cyan-400 text-xs uppercase tracking-wider">2. 핀홀 투영 및 정규화 좌표</h4>
+                        <p class="text-xs text-slate-300 leading-relaxed">
+                            카메라 위치 $\mathbf{C} = (0, H_c, D_c)$에서 2D 투영 시, 신장 오차를 제거하기 위해 골반($0.0$)과 어깨($+1.0$) 높이차로 정규화합니다.
+                        </p>
+                        <div class="p-2 bg-slate-950 rounded border border-slate-800 font-mono text-xs overflow-x-auto">
+                            $$y_{\text{norm}}(t) = \frac{v_{\text{pelvis}} - v_{\text{ankle}}(t)}{v_{\text{pelvis}} - v_{\text{shoulder}}}$$
+                        </div>
+                    </div>
+
+                    <!-- Column 3 -->
+                    <div class="space-y-2 bg-slate-900/60 p-4 rounded-xl border border-slate-800/80">
+                        <h4 class="font-bold text-amber-400 text-xs uppercase tracking-wider">3. 앵글 차이에 의한 파형 역전 착시</h4>
+                        <p class="text-xs text-slate-300 leading-relaxed">
+                            <strong>낮은 앵글 (Cam A)</strong>: 신전 시 2D 화면상에서 발목이 위로 상승 ($\cap$ 모양 파형).<br>
+                            <strong>높은 앵글 (Cam B)</strong>: 내려다보는 카메라 시점에서는 발목이 앞으로 올수록 화면상 아래로 내려가 파형 역전 ($\cup$ 또는 W자형)이 발생합니다.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+        </footer>
+    </div>
+
+    <!-- SCRIPT LOGIC -->
+    <script>
+        // --- 1. CONSTANTS & WORLD KINEMATICS (Meters: Y-up, Z-forward, X-right) ---
+        const KINEMATICS = {
+            pelvis: [0, 0.50, 0.00],
+            shoulder: [0, 1.00, 0.00],
+            head: [0, 1.22, 0.00],
+            headRadius: 0.10,
+            hipOffset: 0.12,
+            kneeZ: 0.42,         // Thigh length forward = 0.42m
+            shinLength: 0.44,    // Shin length = 0.44m (STRICT CONSTANT)
+            cycleDuration: 5.0,  // 5.0 seconds cycle
+        };
+
+        // Camera States (Z distance, Y height)
+        const cameraA = { z: 2.60, y: 0.70, name: "Cam A (Low)", color: "#22d3ee" };
+        const cameraB = { z: 1.55, y: 2.05, name: "Cam B (High)", color: "#f59e0b" };
+
+        // App States
+        let currentTime = 0.0;
+        let isPlaying = true;
+        let speedMultiplier = 1.0;
+        let legMode = 'right'; // 'right' or 'both'
+        let graphMode = 'absolute'; // 'absolute' or 'delta'
+        let lastTimestamp = 0;
+
+        // Interactive Drag State for Side View
+        let activeDragCam = null;
+
+        // Pre-computed cached trajectory data for 0..5s
+        let cachedGraphData = { times: [], normA: [], normB: [] };
+
+        // --- 2. KINEMATIC CALCULATIONS ---
+        function getKneeAngle(t) {
+            // Smooth sine squared motion: 0 at t=0s, pi/2 (90 deg) at t=2.5s, 0 at t=5.0s
+            const normT = (t % KINEMATICS.cycleDuration) / KINEMATICS.cycleDuration;
+            return (Math.PI / 2) * Math.sin(Math.PI * normT) ** 2;
+        }
+
+        function computeBodyJoints(t, legSide = 'right') {
+            const theta = getKneeAngle(t);
+            const { pelvis, hipOffset, kneeZ, shinLength } = KINEMATICS;
+            const xSign = (legSide === 'right') ? 1 : -1;
+
+            const hip = [xSign * hipOffset, pelvis[1], pelvis[2]];
+            const knee = [xSign * hipOffset, pelvis[1], kneeZ];
+            
+            // Shin angle calculation with strict constant length
+            const zAnkle = kneeZ + shinLength * Math.sin(theta);
+            const yAnkle = pelvis[1] - shinLength * Math.cos(theta);
+            const ankle = [xSign * hipOffset, yAnkle, zAnkle];
+            
+            // Foot tip
+            const footTip = [xSign * hipOffset, yAnkle - 0.04, zAnkle + 0.15];
+
+            return { hip, knee, ankle, footTip, theta };
+        }
+
+        function getFullBodyKinematics(t) {
+            const theta = getKneeAngle(t);
+            const rightLeg = computeBodyJoints(t, 'right');
+            const leftLeg = computeBodyJoints(t, 'left');
+
+            return {
+                pelvis: KINEMATICS.pelvis,
+                shoulder: KINEMATICS.shoulder,
+                head: KINEMATICS.head,
+                rightHip: rightLeg.hip,
+                rightKnee: rightLeg.knee,
+                rightAnkle: rightLeg.ankle,
+                rightFootTip: rightLeg.footTip,
+                leftHip: leftLeg.hip,
+                leftKnee: leftLeg.knee,
+                leftAnkle: leftLeg.ankle,
+                leftFootTip: leftLeg.footTip,
+                theta: theta
+            };
+        }
+
+        // --- 3. 3D PINHOLE CAMERA PROJECTION ---
+        function project3DPoint(P, camState, canvasW, canvasH) {
+            // Camera position C
+            const C = [0, camState.y, camState.z];
+            // Target point T (center of seated figure)
+            const T = [0, 0.67, 0.30];
+
+            // Forward vector F = norm(T - C)
+            let F = [T[0] - C[0], T[1] - C[1], T[2] - C[2]];
+            const fLen = Math.hypot(F[0], F[1], F[2]);
+            F = [F[0] / fLen, F[1] / fLen, F[2] / fLen];
+
+            // World Up
+            const UpWorld = [0, 1, 0];
+            // Right vector R = norm(F x UpWorld)
+            let R = [
+                F[1] * UpWorld[2] - F[2] * UpWorld[1],
+                F[2] * UpWorld[0] - F[0] * UpWorld[2],
+                F[0] * UpWorld[1] - F[1] * UpWorld[0]
+            ];
+            const rLen = Math.hypot(R[0], R[1], R[2]);
+            if (rLen < 1e-4) {
+                R = [1, 0, 0];
+            } else {
+                R = [R[0] / rLen, R[1] / rLen, R[2] / rLen];
+            }
+
+            // Up vector U = R x F
+            const U = [
+                R[1] * F[2] - R[2] * F[1],
+                R[2] * F[0] - R[0] * F[2],
+                R[0] * F[1] - R[1] * F[0]
+            ];
+
+            // Vector from Camera to Point
+            const V = [P[0] - C[0], P[1] - C[1], P[2] - C[2]];
+
+            // Coordinates in Camera Frame
+            const zCam = V[0] * F[0] + V[1] * F[1] + V[2] * F[2]; // Depth forward
+            const xCam = V[0] * R[0] + V[1] * R[1] + V[2] * R[2]; // Right
+            const yCam = V[0] * U[0] + V[1] * U[1] + V[2] * U[2]; // Up
+
+            if (zCam <= 0.05) return null; // Behind camera
+
+            // Field of View designed to frame full body without cropping
+            const fov = 54 * (Math.PI / 180); 
+            const scale = (canvasH / 2) / Math.tan(fov / 2);
+
+            const uScreen = canvasW / 2 + (xCam / zCam) * scale;
+            const vScreen = canvasH / 2 - (yCam / zCam) * scale; // Invert Y for screen
+
+            return { u: uScreen, v: vScreen, zDepth: zCam };
+        }
+
+        // Calculate Normalized Y for a camera view
+        function calculateNormalizedY(t, camState, canvasW = 600, canvasH = 300) {
+            const body = getFullBodyKinematics(t);
+            const projPelvis = project3DPoint(body.pelvis, camState, canvasW, canvasH);
+            const projShoulder = project3DPoint(body.shoulder, camState, canvasW, canvasH);
+            const projAnkle = project3DPoint(body.rightAnkle, camState, canvasW, canvasH);
+
+            if (!projPelvis || !projShoulder || !projAnkle) return -0.88;
+
+            const torsoPx = projPelvis.v - projShoulder.v;
+            if (Math.abs(torsoPx) < 1e-3) return 0;
+
+            const yNorm = (projPelvis.v - projAnkle.v) / torsoPx;
+            return yNorm;
+        }
+
+        // Recalculate 0..5s cached graph trajectory
+        function recalculateGraphCache() {
+            const steps = 200;
+            const times = [];
+            const normA = [];
+            const normB = [];
+
+            const dt = KINEMATICS.cycleDuration / steps;
+            for (let i = 0; i <= steps; i++) {
+                const t = i * dt;
+                times.push(t);
+                normA.push(calculateNormalizedY(t, cameraA));
+                normB.push(calculateNormalizedY(t, cameraB));
+            }
+
+            cachedGraphData = { times, normA, normB };
+        }
+
+        // --- 4. SAFE CANVAS RESIZING & DEVICE PIXEL RATIO (Anti-Expansion) ---
+        function prepareCanvas(canvas) {
+            const parent = canvas.parentElement;
+            if (!parent) return { w: 300, h: 150, dpr: 1 };
+
+            const rect = parent.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            const logicalW = Math.floor(rect.width);
+            const logicalH = Math.floor(rect.height);
+
+            if (canvas.width !== logicalW * dpr || canvas.height !== logicalH * dpr) {
+                canvas.width = logicalW * dpr;
+                canvas.height = logicalH * dpr;
+            }
+
+            const ctx = canvas.getContext('2d');
+            ctx.resetTransform();
+            ctx.scale(dpr, dpr);
+
+            return { w: logicalW, h: logicalH, dpr };
+        }
+
+        // --- 5. RENDER SIDE VIEW (1:1 Uniform Scale & Interactive Dragging) ---
+        function renderSideView(canvas) {
+            const { w, h } = prepareCanvas(canvas);
+            const ctx = canvas.getContext('2d');
+
+            ctx.clearRect(0, 0, w, h);
+
+            // World bounds mapping (Z horizontal: -0.4 to 3.2, Y vertical: -0.15 to 2.5)
+            const minZ = -0.4, maxZ = 3.2, spanZ = maxZ - minZ;
+            const minY = -0.15, maxY = 2.5, spanY = maxY - minY;
+
+            // Uniform 1:1 scale
+            const scale = Math.min((w - 60) / spanZ, (h - 50) / spanY);
+
+            const toPxX = (z) => 45 + (z - minZ) * scale;
+            const toPxY = (y) => h - 35 - (y - minY) * scale;
+            const fromPxX = (pxX) => minZ + (pxX - 45) / scale;
+            const fromPxY = (pxY) => minY + (h - 35 - pxY) / scale;
+
+            // Save transform metadata on canvas element for interaction
+            canvas.sideTransform = { toPxX, toPxY, fromPxX, fromPxY, scale, w, h };
+
+            // Grid
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 1;
+            for (let z = 0; z <= 3.0; z += 0.5) {
+                ctx.beginPath();
+                ctx.moveTo(toPxX(z), 0);
+                ctx.lineTo(toPxX(z), h);
+                ctx.stroke();
+            }
+            for (let y = 0; y <= 2.2; y += 0.5) {
+                ctx.beginPath();
+                ctx.moveTo(0, toPxY(y));
+                ctx.lineTo(w, toPxY(y));
+                ctx.stroke();
+            }
+
+            // Floor Line
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, toPxY(0));
+            ctx.lineTo(w, toPxY(0));
+            ctx.stroke();
+
+            // Chair Frame
+            ctx.strokeStyle = '#475569';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(toPxX(-0.15), toPxY(0.48));
+            ctx.lineTo(toPxX(0.42), toPxY(0.48)); // seat
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(toPxX(-0.15), toPxY(0.48));
+            ctx.lineTo(toPxX(-0.15), toPxY(1.05)); // backrest
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(toPxX(0.40), toPxY(0.48));
+            ctx.lineTo(toPxX(0.40), toPxY(0.00)); // front leg
+            ctx.stroke();
+
+            const body = getFullBodyKinematics(currentTime);
+
+            // Knee Extension Arc centered on Knee (Constant Shin Radius L_shin=0.44m)
+            const kneePxX = toPxX(body.rightKnee[2]);
+            const kneePxY = toPxY(body.rightKnee[1]);
+            const shinRadiusPx = KINEMATICS.shinLength * scale;
+
+            ctx.save();
+            ctx.setLineDash([5, 5]);
+            ctx.strokeStyle = '#10b981';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(kneePxX, kneePxY, shinRadiusPx, Math.PI / 2, 0, true);
+            ctx.stroke();
+            ctx.restore();
+
+            // Ankle Arc Motion Trail
+            ctx.strokeStyle = 'rgba(16, 185, 129, 0.4)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            for (let step = 0; step <= 50; step++) {
+                const subT = (step / 50) * 5.0;
+                const subBody = getFullBodyKinematics(subT);
+                const pxZ = toPxX(subBody.rightAnkle[2]);
+                const pxY = toPxY(subBody.rightAnkle[1]);
+                if (step === 0) ctx.moveTo(pxZ, pxY);
+                else ctx.lineTo(pxZ, pxY);
+            }
+            ctx.stroke();
+
+            // Draw Seated Figure (Side View)
+            ctx.strokeStyle = '#f8fafc';
+            ctx.fillStyle = '#f8fafc';
+            ctx.lineWidth = 5;
+            ctx.lineCap = 'round';
+
+            // Spine
+            ctx.beginPath();
+            ctx.moveTo(toPxX(body.pelvis[2]), toPxY(body.pelvis[1]));
+            ctx.lineTo(toPxX(body.shoulder[2]), toPxY(body.shoulder[1]));
+            ctx.stroke();
+
+            // Head
+            ctx.beginPath();
+            ctx.arc(toPxX(body.head[2]), toPxY(body.head[1]), KINEMATICS.headRadius * scale, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Thigh
+            ctx.strokeStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.moveTo(toPxX(body.pelvis[2]), toPxY(body.pelvis[1]));
+            ctx.lineTo(toPxX(body.rightKnee[2]), toPxY(body.rightKnee[1]));
+            ctx.stroke();
+
+            // Shin (Highlights Constant Length)
+            ctx.strokeStyle = '#10b981';
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.moveTo(toPxX(body.rightKnee[2]), toPxY(body.rightKnee[1]));
+            ctx.lineTo(toPxX(body.rightAnkle[2]), toPxY(body.rightAnkle[1]));
+            ctx.stroke();
+
+            // Foot
+            ctx.strokeStyle = '#94a3b8';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(toPxX(body.rightAnkle[2]), toPxY(body.rightAnkle[1]));
+            ctx.lineTo(toPxX(body.rightFootTip[2]), toPxY(body.rightFootTip[1]));
+            ctx.stroke();
+
+            // Joint Dots
+            ctx.fillStyle = '#fbbf24';
+            [body.pelvis, body.rightKnee, body.rightAnkle].forEach(pt => {
+                ctx.beginPath();
+                ctx.arc(toPxX(pt[2]), toPxY(pt[1]), 5, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Label
+            ctx.fillStyle = '#10b981';
+            ctx.font = '11px monospace';
+            ctx.fillText(`R = ${KINEMATICS.shinLength}m`, kneePxX + 10, kneePxY + 22);
+
+            // Draw Interactive Cameras A & B
+            const drawCamIcon = (camState, color, label) => {
+                const cPxZ = toPxX(camState.z);
+                const cPxY = toPxY(camState.y);
+
+                const targetZ = 0.30, targetY = 0.67;
+                const tPxZ = toPxX(targetZ);
+                const tPxY = toPxY(targetY);
+
+                const anklePxZ = toPxX(body.rightAnkle[2]);
+                const anklePxY = toPxY(body.rightAnkle[1]);
+
+                // Dashed FOV rays
+                ctx.save();
+                ctx.setLineDash([3, 3]);
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 1.2;
+                ctx.beginPath();
+                ctx.moveTo(cPxZ, cPxY);
+                ctx.lineTo(anklePxZ, anklePxY);
+                ctx.moveTo(cPxZ, cPxY);
+                ctx.lineTo(tPxZ, tPxY);
+                ctx.stroke();
+                ctx.restore();
+
+                // Outer Ring if active drag
+                if (activeDragCam === camState) {
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.arc(cPxZ, cPxY, 18, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+
+                // Camera Icon Body
+                ctx.fillStyle = color;
+                ctx.shadowColor = color;
+                ctx.shadowBlur = 10;
+                ctx.beginPath();
+                ctx.arc(cPxZ, cPxY, 14, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.shadowBlur = 0;
+
+                // Label Text inside Icon
+                ctx.fillStyle = '#0f172a';
+                ctx.font = 'bold 12px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(label, cPxZ, cPxY);
+            };
+
+            drawCamIcon(cameraA, cameraA.color, 'A');
+            drawCamIcon(cameraB, cameraB.color, 'B');
+        }
+
+        // --- 6. RENDER FRONTAL CAMERA VIEWS (Full Body Pinhole Projection) ---
+        function renderCameraView(canvas, camState, isCamA) {
+            const { w, h } = prepareCanvas(canvas);
+            const ctx = canvas.getContext('2d');
+
+            ctx.clearRect(0, 0, w, h);
+
+            // Background Gradient
+            const grad = ctx.createLinearGradient(0, 0, 0, h);
+            if (isCamA) {
+                grad.addColorStop(0, '#071e28');
+                grad.addColorStop(1, '#090d16');
+            } else {
+                grad.addColorStop(0, '#221908');
+                grad.addColorStop(1, '#090d16');
+            }
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, w, h);
+
+            const body = getFullBodyKinematics(currentTime);
+
+            // Project Key Body Joints
+            const pHead = project3DPoint(body.head, camState, w, h);
+            const pShoulder = project3DPoint(body.shoulder, camState, w, h);
+            const pPelvis = project3DPoint(body.pelvis, camState, w, h);
+
+            const pRHip = project3DPoint(body.rightHip, camState, w, h);
+            const pRKnee = project3DPoint(body.rightKnee, camState, w, h);
+            const pRAnkle = project3DPoint(body.rightAnkle, camState, w, h);
+            const pRFoot = project3DPoint(body.rightFootTip, camState, w, h);
+
+            const pLHip = project3DPoint(body.leftHip, camState, w, h);
+            const pLKnee = project3DPoint(body.leftKnee, camState, w, h);
+            const pLAnkle = project3DPoint(body.leftAnkle, camState, w, h);
+            const pLFoot = project3DPoint(body.leftFootTip, camState, w, h);
+
+            // Draw Ankle Motion Trail in Camera Perspective
+            ctx.strokeStyle = isCamA ? 'rgba(34, 211, 238, 0.45)' : 'rgba(245, 158, 11, 0.45)';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            let started = false;
+            for (let step = 0; step <= 60; step++) {
+                const subT = (step / 60) * KINEMATICS.cycleDuration;
+                const subBody = getFullBodyKinematics(subT);
+                const proj = project3DPoint(subBody.rightAnkle, camState, w, h);
+                if (proj) {
+                    if (!started) { ctx.moveTo(proj.u, proj.v); started = true; }
+                    else { ctx.lineTo(proj.u, proj.v); }
+                }
+            }
+            ctx.stroke();
+
+            // Reference Normalization Lines
+            if (pPelvis && pShoulder) {
+                // Pelvis Baseline (y_norm = 0.0)
+                ctx.save();
+                ctx.setLineDash([4, 4]);
+                ctx.strokeStyle = '#10b981';
+                ctx.lineWidth = 1.2;
+                ctx.beginPath();
+                ctx.moveTo(0, pPelvis.v);
+                ctx.lineTo(w, pPelvis.v);
+                ctx.stroke();
+
+                // Shoulder Unit Scale Line (y_norm = +1.0)
+                ctx.strokeStyle = '#6366f1';
+                ctx.beginPath();
+                ctx.moveTo(0, pShoulder.v);
+                ctx.lineTo(w, pShoulder.v);
+                ctx.stroke();
+                ctx.restore();
+
+                // Labels
+                ctx.font = '10px monospace';
+                ctx.fillStyle = '#10b981';
+                ctx.fillText('골반 (y_norm = 0.0)', 10, pPelvis.v - 4);
+                ctx.fillStyle = '#6366f1';
+                ctx.fillText('어깨 (y_norm = +1.0)', 10, pShoulder.v - 4);
+            }
+
+            // Bone Rendering Function
+            const drawBone = (p1, p2, color = '#f8fafc', width = 4) => {
+                if (!p1 || !p2) return;
+                ctx.strokeStyle = color;
+                ctx.lineWidth = width;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(p1.u, p1.v);
+                ctx.lineTo(p2.u, p2.v);
+                ctx.stroke();
+            };
+
+            // Spine & Head
+            drawBone(pPelvis, pShoulder, '#e2e8f0', 5);
+            if (pHead && pShoulder) {
+                drawBone(pShoulder, pHead, '#e2e8f0', 4);
+                // Head Circle
+                const headRadiusPx = Math.max(7, (KINEMATICS.headRadius / pHead.zDepth) * (h / 2) / Math.tan(54 * Math.PI / 360));
+                ctx.fillStyle = '#f8fafc';
+                ctx.beginPath();
+                ctx.arc(pHead.u, pHead.v, headRadiusPx, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Shoulders Bar
+            const pShoulderL = project3DPoint([-0.18, 1.00, 0], camState, w, h);
+            const pShoulderR = project3DPoint([0.18, 1.00, 0], camState, w, h);
+            drawBone(pShoulderL, pShoulderR, '#cbd5e1', 4);
+
+            // Left Leg (when enabled)
+            if (legMode === 'both') {
+                drawBone(pPelvis, pLHip, '#64748b', 3);
+                drawBone(pLHip, pLKnee, '#64748b', 4);
+                drawBone(pLKnee, pLAnkle, '#64748b', 4);
+                drawBone(pLAnkle, pLFoot, '#475569', 3);
+            }
+
+            // Right Active Leg
+            const activeColor = isCamA ? '#22d3ee' : '#f59e0b';
+            drawBone(pPelvis, pRHip, activeColor, 4);
+            drawBone(pRHip, pRKnee, activeColor, 5);
+            drawBone(pRKnee, pRAnkle, '#10b981', 6); // Highlight constant shin
+            drawBone(pRAnkle, pRFoot, '#cbd5e1', 4);
+
+            // Glowing Ankle Tracker Marker
+            if (pRAnkle) {
+                ctx.fillStyle = '#ffffff';
+                ctx.shadowColor = activeColor;
+                ctx.shadowBlur = 12;
+                ctx.beginPath();
+                ctx.arc(pRAnkle.u, pRAnkle.v, 6.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+        }
+
+        // --- 7. RENDER 5-SECOND TRAJECTORY GRAPH (Dual Curves A & B) ---
+        function renderGraph(canvas) {
+            const { w, h } = prepareCanvas(canvas);
+            const ctx = canvas.getContext('2d');
+
+            ctx.clearRect(0, 0, w, h);
+
+            const padL = 50, padR = 20, padT = 25, padB = 40;
+            const plotW = w - padL - padR;
+            const plotH = h - padT - padB;
+
+            const toPxX = (t) => padL + (t / KINEMATICS.cycleDuration) * plotW;
+
+            // Auto-frame Y Range to include BOTH Cam A and Cam B curves comfortably
+            let minY = -1.2, maxY = -0.2;
+            if (cachedGraphData.normA.length > 0) {
+                let allVals = [];
+                if (graphMode === 'delta') {
+                    const initA = cachedGraphData.normA[0];
+                    const initB = cachedGraphData.normB[0];
+                    allVals = [
+                        ...cachedGraphData.normA.map(v => v - initA),
+                        ...cachedGraphData.normB.map(v => v - initB)
+                    ];
+                } else {
+                    allVals = [...cachedGraphData.normA, ...cachedGraphData.normB];
+                }
+                const dataMin = Math.min(...allVals);
+                const dataMax = Math.max(...allVals);
+                const margin = Math.max(0.08, (dataMax - dataMin) * 0.15);
+                minY = dataMin - margin;
+                maxY = dataMax + margin;
+            }
+
+            const toPxY = (val) => padT + plotH - ((val - minY) / (maxY - minY)) * plotH;
+
+            // Grid & Ticks
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 1;
+            ctx.fillStyle = '#64748b';
+            ctx.font = '11px monospace';
+
+            // Time Ticks (0s to 5.0s)
+            const timeTicks = [0, 1.0, 2.0, 2.5, 3.0, 4.0, 5.0];
+            timeTicks.forEach(tVal => {
+                const pxX = toPxX(tVal);
+                ctx.beginPath();
+                ctx.moveTo(pxX, padT);
+                ctx.lineTo(pxX, padT + plotH);
+                ctx.stroke();
+
+                ctx.textAlign = 'center';
+                const label = (tVal === 2.5) ? '2.5s(최대)' : `${tVal}s`;
+                ctx.fillText(label, pxX, h - padB + 16);
+            });
+
+            // Y Ticks
+            const ySpan = maxY - minY;
+            const yStep = ySpan > 0.8 ? 0.2 : 0.1;
+            const firstYTick = Math.ceil(minY / yStep) * yStep;
+            for (let yVal = firstYTick; yVal <= maxY; yVal += yStep) {
+                const pxY = toPxY(yVal);
+                ctx.beginPath();
+                ctx.moveTo(padL, pxY);
+                ctx.lineTo(padL + plotW, pxY);
+                ctx.stroke();
+
+                ctx.textAlign = 'right';
+                ctx.fillText(yVal.toFixed(2), padL - 8, pxY + 4);
+            }
+
+            // Graph Border
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(padL, padT, plotW, plotH);
+
+            // Draw Curve Function
+            const drawCurve = (dataArray, color) => {
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+
+                const initialVal = dataArray[0] || 0;
+                for (let i = 0; i < cachedGraphData.times.length; i++) {
+                    const t = cachedGraphData.times[i];
+                    let val = dataArray[i];
+                    if (graphMode === 'delta') {
+                        val = val - initialVal;
+                    }
+                    const pxX = toPxX(t);
+                    const pxY = toPxY(val);
+
+                    if (i === 0) ctx.moveTo(pxX, pxY);
+                    else ctx.lineTo(pxX, pxY);
+                }
+                ctx.stroke();
+            };
+
+            // Draw Both Curves Simultaneously
+            drawCurve(cachedGraphData.normA, cameraA.color);
+            drawCurve(cachedGraphData.normB, cameraB.color);
+
+            // Vertical Time Playhead Line
+            const playheadX = toPxX(currentTime);
+
+            ctx.strokeStyle = '#f8fafc';
+            ctx.lineWidth = 1.5;
+            ctx.save();
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(playheadX, padT);
+            ctx.lineTo(playheadX, padT + plotH);
+            ctx.stroke();
+            ctx.restore();
+
+            // Live Playhead Indicator Dots
+            let currValA = calculateNormalizedY(currentTime, cameraA);
+            let currValB = calculateNormalizedY(currentTime, cameraB);
+
+            if (graphMode === 'delta') {
+                currValA -= cachedGraphData.normA[0];
+                currValB -= cachedGraphData.normB[0];
+            }
+
+            const dotY_A = toPxY(currValA);
+            const dotY_B = toPxY(currValB);
+
+            // Dot A (Cyan)
+            ctx.fillStyle = cameraA.color;
+            ctx.shadowColor = cameraA.color;
+            ctx.shadowBlur = 8;
+            ctx.beginPath();
+            ctx.arc(playheadX, dotY_A, 5.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Dot B (Amber)
+            ctx.fillStyle = cameraB.color;
+            ctx.shadowColor = cameraB.color;
+            ctx.beginPath();
+            ctx.arc(playheadX, dotY_B, 5.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+        }
+
+        // --- 8. UI READOUTS & STATE UPDATE ---
+        function updateUI() {
+            document.getElementById('lblTime').textContent = `${currentTime.toFixed(2)} s`;
+            document.getElementById('sliderTime').value = currentTime;
+
+            const angleDeg = (getKneeAngle(currentTime) * 180 / Math.PI).toFixed(1);
+            document.getElementById('lblAngle').textContent = `${angleDeg}°`;
+
+            // HUD Badges
+            document.getElementById('hudCamA_h').textContent = cameraA.y.toFixed(2);
+            document.getElementById('hudCamA_d').textContent = cameraA.z.toFixed(2);
+            document.getElementById('hudCamB_h').textContent = cameraB.y.toFixed(2);
+            document.getElementById('hudCamB_d').textContent = cameraB.z.toFixed(2);
+
+            // Live Y_norm readouts
+            const yNormA = calculateNormalizedY(currentTime, cameraA);
+            const yNormB = calculateNormalizedY(currentTime, cameraB);
+            document.getElementById('valYnormA').textContent = yNormA.toFixed(3);
+            document.getElementById('valYnormB').textContent = yNormB.toFixed(3);
+
+            // Motion Direction Badges
+            const dt = 0.05;
+            const nextNormA = calculateNormalizedY(currentTime + dt, cameraA);
+            const nextNormB = calculateNormalizedY(currentTime + dt, cameraB);
+
+            const getDirBadge = (curr, next) => {
+                const diff = next - curr;
+                if (Math.abs(diff) < 0.001) return '<span class="text-amber-400 font-bold">━ 정점/전환</span>';
+                if (diff > 0) return '<span class="text-emerald-400 font-bold">▲ 상승 중</span>';
+                return '<span class="text-rose-400 font-bold">▼ 하강 중</span>';
+            };
+
+            document.getElementById('badgeDirA').innerHTML = getDirBadge(yNormA, nextNormA);
+            document.getElementById('badgeDirB').innerHTML = getDirBadge(yNormB, nextNormB);
+        }
+
+        // Master Redraw Call
+        function renderAll() {
+            renderSideView(document.getElementById('canvasSide'));
+            renderCameraView(document.getElementById('canvasCamA'), cameraA, true);
+            renderCameraView(document.getElementById('canvasCamB'), cameraB, false);
+            renderGraph(document.getElementById('canvasGraph'));
+            updateUI();
+        }
+
+        // Main Animation Loop
+        function animLoop(timestamp) {
+            if (!lastTimestamp) lastTimestamp = timestamp;
+            const deltaTime = (timestamp - lastTimestamp) / 1000;
+            lastTimestamp = timestamp;
+
+            if (isPlaying) {
+                currentTime += deltaTime * speedMultiplier;
+                if (currentTime >= KINEMATICS.cycleDuration) {
+                    currentTime = currentTime % KINEMATICS.cycleDuration;
+                }
+            }
+
+            renderAll();
+            requestAnimationFrame(animLoop);
+        }
+
+        // --- 9. INTERACTION HANDLERS & MOUSE/TOUCH DRAGGING ---
+        function initInteractions() {
+            // Play / Pause
+            const btnPlay = document.getElementById('btnPlay');
+            const iconPlay = document.getElementById('iconPlay');
+            const iconPause = document.getElementById('iconPause');
+
+            btnPlay.addEventListener('click', () => {
+                isPlaying = !isPlaying;
+                iconPlay.classList.toggle('hidden', isPlaying);
+                iconPause.classList.toggle('hidden', !isPlaying);
+            });
+
+            // Scrubber Slider
+            const sliderTime = document.getElementById('sliderTime');
+            sliderTime.addEventListener('input', (e) => {
+                currentTime = parseFloat(e.target.value);
+                renderAll();
+            });
+
+            // Speed Buttons
+            document.querySelectorAll('.btn-speed').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    document.querySelectorAll('.btn-speed').forEach(b => {
+                        b.classList.remove('bg-slate-800', 'text-cyan-400', 'font-bold');
+                        b.classList.add('text-slate-400');
+                    });
+                    e.target.classList.add('bg-slate-800', 'text-cyan-400', 'font-bold');
+                    speedMultiplier = parseFloat(e.target.dataset.speed);
+                });
+            });
+
+            // Leg Mode Toggle
+            const btnLegMode = document.getElementById('btnLegMode');
+            const lblLegMode = document.getElementById('lblLegMode');
+            btnLegMode.addEventListener('click', () => {
+                legMode = (legMode === 'right') ? 'both' : 'right';
+                lblLegMode.textContent = (legMode === 'right') ? '오른발' : '양발';
+                renderAll();
+            });
+
+            // Graph Mode Toggle
+            const btnGraphMode = document.getElementById('btnGraphMode');
+            const lblGraphMode = document.getElementById('lblGraphMode');
+            btnGraphMode.addEventListener('click', () => {
+                graphMode = (graphMode === 'absolute') ? 'delta' : 'absolute';
+                lblGraphMode.textContent = (graphMode === 'absolute') ? '절대 y_norm(t)' : 'Δy_norm(t=0 대비)';
+                renderAll();
+            });
+
+            // Reset Camera Positions
+            document.getElementById('btnResetCam').addEventListener('click', () => {
+                cameraA.z = 2.60; cameraA.y = 0.70;
+                cameraB.z = 1.55; cameraB.y = 2.05;
+                recalculateGraphCache();
+                renderAll();
+            });
+
+            // Interactive Dragging on Side View Canvas
+            const canvasSide = document.getElementById('canvasSide');
+
+            const getEventCanvasPx = (e) => {
+                const rect = canvasSide.getBoundingClientRect();
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                return {
+                    pxX: clientX - rect.left,
+                    pxY: clientY - rect.top
+                };
+            };
+
+            const checkHitCam = (pxX, pxY, camState) => {
+                const tf = canvasSide.sideTransform;
+                if (!tf) return false;
+                const cPxX = tf.toPxX(camState.z);
+                const cPxY = tf.toPxY(camState.y);
+                return Math.hypot(pxX - cPxX, pxY - cPxY) < 28; // Generous hit radius
+            };
+
+            const startDrag = (e) => {
+                const pos = getEventCanvasPx(e);
+                if (!pos) return;
+
+                if (checkHitCam(pos.pxX, pos.pxY, cameraA)) {
+                    activeDragCam = cameraA;
+                } else if (checkHitCam(pos.pxX, pos.pxY, cameraB)) {
+                    activeDragCam = cameraB;
+                }
+            };
+
+            const moveDrag = (e) => {
+                if (!activeDragCam) return;
+                const pos = getEventCanvasPx(e);
+                const tf = canvasSide.sideTransform;
+                if (!pos || !tf) return;
+
+                const worldZ = tf.fromPxX(pos.pxX);
+                const worldY = tf.fromPxY(pos.pxY);
+
+                // Clamp within reasonable physical bounds
+                activeDragCam.z = Math.max(1.05, Math.min(3.8, worldZ));
+                activeDragCam.y = Math.max(0.15, Math.min(2.8, worldY));
+
+                recalculateGraphCache();
+                renderAll();
+            };
+
+            const stopDrag = () => {
+                activeDragCam = null;
+            };
+
+            canvasSide.addEventListener('mousedown', startDrag);
+            window.addEventListener('mousemove', moveDrag);
+            window.addEventListener('mouseup', stopDrag);
+
+            canvasSide.addEventListener('touchstart', startDrag, { passive: true });
+            window.addEventListener('touchmove', moveDrag, { passive: true });
+            window.addEventListener('touchend', stopDrag);
+        }
+
+        // --- 10. APP INITIALIZATION ---
+        window.addEventListener('load', () => {
+            // Render KaTeX Math
+            if (window.renderMathInElement) {
+                renderMathInElement(document.body, {
+                    delimiters: [
+                        {left: '$$', right: '$$', display: true},
+                        {left: '$', right: '$', display: false}
+                    ]
+                });
+            }
+
+            // Initial graph calculation
+            recalculateGraphCache();
+
+            // Setup interactions
+            initInteractions();
+
+            // Window resize handler
+            window.addEventListener('resize', () => {
+                recalculateGraphCache();
+                renderAll();
+            });
+
+            // Start loop
+            requestAnimationFrame(animLoop);
+        });
+    </script>
+</body>
+</html>
